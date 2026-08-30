@@ -53,6 +53,17 @@ def test_pretrained_config_bounds_reject_non_positive_dimensions(field: str):
         _validate_pretrained_config_bounds(cfg_dict)
 
 
+def test_pretrained_config_bounds_allows_unset_vocabulary_sentinel():
+    cfg_dict = {
+        "n_layers": 2,
+        "n_heads": 4,
+        "d_model": 128,
+        "d_vocab": -1,
+    }
+
+    _validate_pretrained_config_bounds(cfg_dict)
+
+
 def test_pretrained_config_bounds_preserve_valid_config():
     cfg_dict = {
         "n_layers": 80,
