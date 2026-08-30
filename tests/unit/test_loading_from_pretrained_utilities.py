@@ -6,6 +6,8 @@ import pytest
 from transformer_lens import HookedTransformer
 from transformer_lens.config import HookedTransformerConfig
 from transformer_lens.loading_from_pretrained import (
+    _PRETRAINED_CONFIG_MAXIMUMS,
+    _validate_pretrained_config_bounds,
     fill_missing_keys,
     get_pretrained_model_config,
 )
@@ -15,6 +17,54 @@ def get_default_config():
     return HookedTransformerConfig(
         d_model=128, d_head=8, n_heads=16, n_ctx=128, n_layers=1, d_vocab=50257, attn_only=True
     )
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        (field, maximum + 1)
+        for field, maximum in _PRETRAINED_CONFIG_MAXIMUMS.items()
+    ],
+)
+def test_pretrained_config_bounds_reject_unsafe_dimensions(field: str, value: int):
+    cfg_dict = {
+        "n_layers": 2,
+        "n_heads": 4,
+        "d_model": 128,
+        "d_vocab": 1000,
+    }
+    cfg_dict[field] = value
+
+    with pytest.raises(ValueError, match=field):
+        _validate_pretrained_config_bounds(cfg_dict)
+
+
+@pytest.mark.parametrize("field", _PRETRAINED_CONFIG_MAXIMUMS)
+def test_pretrained_config_bounds_reject_non_positive_dimensions(field: str):
+    cfg_dict = {
+        "n_layers": 2,
+        "n_heads": 4,
+        "d_model": 128,
+        "d_vocab": 1000,
+    }
+    cfg_dict[field] = 0
+
+    with pytest.raises(ValueError, match=field):
+        _validate_pretrained_config_bounds(cfg_dict)
+
+
+def test_pretrained_config_bounds_preserve_valid_config():
+    cfg_dict = {
+        "n_layers": 80,
+        "n_heads": 64,
+        "d_model": 8192,
+        "d_vocab": 262144,
+    }
+    expected = cfg_dict.copy()
+
+    _validate_pretrained_config_bounds(cfg_dict)
+
+    assert cfg_dict == expected
 
 
 # Successes
