@@ -17,6 +17,7 @@ def get_default_config():
     )
 
 
+
 # Successes
 
 
@@ -115,6 +116,66 @@ def _minimal_qwen_config(architecture: str, **overrides: object) -> SimpleNamesp
     }
     values.update(overrides)
     return SimpleNamespace(**values)
+
+@pytest.mark.parametrize(
+    ("hf_field", "unsafe_value", "config_field"),
+    [
+        ("num_hidden_layers", 513, "n_layers"),
+        ("num_attention_heads", 513, "n_heads"),
+        ("hidden_size", 65537, "d_model"),
+        ("vocab_size", 1_000_001, "d_vocab"),
+    ],
+)
+@mock.patch("transformer_lens.loading_from_pretrained.AutoConfig.from_pretrained")
+def test_get_pretrained_model_config_rejects_unsafe_qwen_dimensions(
+    mock_from_pretrained: mock.MagicMock,
+    hf_field: str,
+    unsafe_value: int,
+    config_field: str,
+):
+    mock_from_pretrained.return_value = _minimal_qwen_config(
+        "QWenLMHeadModel",
+        seq_length=2048,
+        **{hf_field: unsafe_value},
+    )
+
+    with pytest.raises(ValueError, match=config_field):
+        get_pretrained_model_config("Qwen/Qwen-7B")
+
+
+@mock.patch("transformer_lens.loading_from_pretrained.AutoConfig.from_pretrained")
+def test_get_pretrained_model_config_returns_constructed_config_for_valid_qwen(
+    mock_from_pretrained: mock.MagicMock,
+):
+    mock_from_pretrained.return_value = _minimal_qwen_config(
+        "QWenLMHeadModel",
+        seq_length=2048,
+    )
+
+    cfg = get_pretrained_model_config("Qwen/Qwen-7B")
+
+    assert isinstance(cfg, HookedTransformerConfig)
+    assert cfg.n_layers == 2
+    assert cfg.n_heads == 4
+    assert cfg.d_model == 128
+    assert cfg.d_vocab == 1000
+
+
+@mock.patch("transformer_lens.loading_from_pretrained.AutoConfig.from_pretrained")
+def test_get_pretrained_model_config_preserves_unset_qwen_vocabulary_sentinel(
+    mock_from_pretrained: mock.MagicMock,
+):
+    mock_from_pretrained.return_value = _minimal_qwen_config(
+        "QWenLMHeadModel",
+        seq_length=2048,
+        vocab_size=-1,
+    )
+
+    cfg = get_pretrained_model_config("Qwen/Qwen-7B")
+
+    assert isinstance(cfg, HookedTransformerConfig)
+    assert cfg.d_vocab == -1
+
 
 
 @mock.patch("transformer_lens.loading_from_pretrained.AutoConfig.from_pretrained")

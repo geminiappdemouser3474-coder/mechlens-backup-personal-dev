@@ -77,6 +77,33 @@ NEED_REMOTE_CODE_MODELS = (
     "swiss-ai/Apertus-",
 )
 
+# These ceilings are intentionally far above every supported model configuration.
+# They reject malformed checkpoint metadata before it can drive model allocation.
+_PRETRAINED_CONFIG_MAXIMUMS = {
+    "n_layers": 512,
+    "n_heads": 512,
+    "d_model": 65536,
+    "d_vocab": 1_000_000,
+}
+
+
+def _validate_pretrained_config_bounds(cfg_dict: dict[str, Any]) -> None:
+    """Reject unsafe pretrained-model dimensions before model construction."""
+
+    for field, maximum in _PRETRAINED_CONFIG_MAXIMUMS.items():
+        value = cfg_dict.get(field)
+        if field == "d_vocab" and value == -1:
+            continue
+        if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+            raise ValueError(
+                f"Invalid pretrained config: {field} must be a positive integer, got {value!r}"
+            )
+        if value > maximum:
+            raise ValueError(
+                f"Unsafe pretrained config: {field}={value} exceeds the maximum of {maximum}"
+            )
+
+
 
 def _get_rope_theta(hf_config: Any, default: float = 10000.0) -> float | int:
     """Extract rope_theta from a HuggingFace config, handling both old and new formats.
@@ -1741,6 +1768,7 @@ def get_pretrained_model_config(
             )
         cfg_dict["n_ctx"] = n_ctx
 
+    _validate_pretrained_config_bounds(cfg_dict)
     cfg = HookedTransformerConfig.from_dict(cfg_dict)
     return cfg
 
