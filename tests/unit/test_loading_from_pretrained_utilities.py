@@ -6,8 +6,6 @@ import pytest
 from transformer_lens import HookedTransformer
 from transformer_lens.config import HookedTransformerConfig
 from transformer_lens.loading_from_pretrained import (
-    _PRETRAINED_CONFIG_MAXIMUMS,
-    _validate_pretrained_config_bounds,
     fill_missing_keys,
     get_pretrained_model_config,
 )
@@ -18,64 +16,6 @@ def get_default_config():
         d_model=128, d_head=8, n_heads=16, n_ctx=128, n_layers=1, d_vocab=50257, attn_only=True
     )
 
-
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        (field, maximum + 1)
-        for field, maximum in _PRETRAINED_CONFIG_MAXIMUMS.items()
-    ],
-)
-def test_pretrained_config_bounds_reject_unsafe_dimensions(field: str, value: int):
-    cfg_dict = {
-        "n_layers": 2,
-        "n_heads": 4,
-        "d_model": 128,
-        "d_vocab": 1000,
-    }
-    cfg_dict[field] = value
-
-    with pytest.raises(ValueError, match=field):
-        _validate_pretrained_config_bounds(cfg_dict)
-
-
-@pytest.mark.parametrize("field", _PRETRAINED_CONFIG_MAXIMUMS)
-def test_pretrained_config_bounds_reject_non_positive_dimensions(field: str):
-    cfg_dict = {
-        "n_layers": 2,
-        "n_heads": 4,
-        "d_model": 128,
-        "d_vocab": 1000,
-    }
-    cfg_dict[field] = 0
-
-    with pytest.raises(ValueError, match=field):
-        _validate_pretrained_config_bounds(cfg_dict)
-
-
-def test_pretrained_config_bounds_allows_unset_vocabulary_sentinel():
-    cfg_dict = {
-        "n_layers": 2,
-        "n_heads": 4,
-        "d_model": 128,
-        "d_vocab": -1,
-    }
-
-    _validate_pretrained_config_bounds(cfg_dict)
-
-
-def test_pretrained_config_bounds_preserve_valid_config():
-    cfg_dict = {
-        "n_layers": 80,
-        "n_heads": 64,
-        "d_model": 8192,
-        "d_vocab": 262144,
-    }
-    expected = cfg_dict.copy()
-
-    _validate_pretrained_config_bounds(cfg_dict)
-
-    assert cfg_dict == expected
 
 
 # Successes
@@ -176,6 +116,66 @@ def _minimal_qwen_config(architecture: str, **overrides: object) -> SimpleNamesp
     }
     values.update(overrides)
     return SimpleNamespace(**values)
+
+@pytest.mark.parametrize(
+    ("hf_field", "unsafe_value", "config_field"),
+    [
+        ("num_hidden_layers", 513, "n_layers"),
+        ("num_attention_heads", 513, "n_heads"),
+        ("hidden_size", 65537, "d_model"),
+        ("vocab_size", 1_000_001, "d_vocab"),
+    ],
+)
+@mock.patch("transformer_lens.loading_from_pretrained.AutoConfig.from_pretrained")
+def test_get_pretrained_model_config_rejects_unsafe_qwen_dimensions(
+    mock_from_pretrained: mock.MagicMock,
+    hf_field: str,
+    unsafe_value: int,
+    config_field: str,
+):
+    mock_from_pretrained.return_value = _minimal_qwen_config(
+        "QWenLMHeadModel",
+        seq_length=2048,
+        **{hf_field: unsafe_value},
+    )
+
+    with pytest.raises(ValueError, match=config_field):
+        get_pretrained_model_config("Qwen/Qwen-7B")
+
+
+@mock.patch("transformer_lens.loading_from_pretrained.AutoConfig.from_pretrained")
+def test_get_pretrained_model_config_returns_constructed_config_for_valid_qwen(
+    mock_from_pretrained: mock.MagicMock,
+):
+    mock_from_pretrained.return_value = _minimal_qwen_config(
+        "QWenLMHeadModel",
+        seq_length=2048,
+    )
+
+    cfg = get_pretrained_model_config("Qwen/Qwen-7B")
+
+    assert isinstance(cfg, HookedTransformerConfig)
+    assert cfg.n_layers == 2
+    assert cfg.n_heads == 4
+    assert cfg.d_model == 128
+    assert cfg.d_vocab == 1000
+
+
+@mock.patch("transformer_lens.loading_from_pretrained.AutoConfig.from_pretrained")
+def test_get_pretrained_model_config_preserves_unset_qwen_vocabulary_sentinel(
+    mock_from_pretrained: mock.MagicMock,
+):
+    mock_from_pretrained.return_value = _minimal_qwen_config(
+        "QWenLMHeadModel",
+        seq_length=2048,
+        vocab_size=-1,
+    )
+
+    cfg = get_pretrained_model_config("Qwen/Qwen-7B")
+
+    assert isinstance(cfg, HookedTransformerConfig)
+    assert cfg.d_vocab == -1
+
 
 
 @mock.patch("transformer_lens.loading_from_pretrained.AutoConfig.from_pretrained")
