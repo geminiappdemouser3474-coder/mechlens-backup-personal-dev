@@ -92,6 +92,8 @@ def _validate_pretrained_config_bounds(cfg_dict: dict[str, Any]) -> None:
 
     for field, maximum in _PRETRAINED_CONFIG_MAXIMUMS.items():
         value = cfg_dict.get(field)
+        if field == "d_vocab" and value == -1:
+            continue
         if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
             raise ValueError(
                 f"Invalid pretrained config: {field} must be a positive integer, got {value!r}"
